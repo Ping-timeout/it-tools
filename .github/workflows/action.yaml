@@ -2,6 +2,12 @@ name: Sync IT-Tools Release
 
 on:
   workflow_dispatch: # Manual trigger
+    inputs:
+      force:
+        description: "Force sync and re-upload even if version.txt matches"
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: write
@@ -35,7 +41,7 @@ jobs:
           fi
 
       - name: Update Branches & Offload Large Assets
-        if: steps.check.outputs.needs_update == 'true'
+        if: steps.check.outputs.needs_update == 'true' || inputs.force == true
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
