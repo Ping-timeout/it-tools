@@ -105,9 +105,14 @@ jobs:
           git commit -m "Deploy static files for ${{ steps.it-tools.outputs.tag }}"
           git push origin deploy --force
 
-          # 6. Update version tracker on MAIN
+          # 6. Update version tracker on MAIN only when version.txt changes
           git checkout main
           echo "${{ steps.it-tools.outputs.tag }}" > version.txt
           git add version.txt
-          git commit -m "chore: update version tracker to ${{ steps.it-tools.outputs.tag }}"
-          git push origin main
+          
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update version tracker to ${{ steps.it-tools.outputs.tag }}"
+            git push origin main
+          else
+            echo "version.txt unchanged; skipping main commit."
+          fi
