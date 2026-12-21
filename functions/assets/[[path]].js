@@ -1,13 +1,16 @@
-export async function onRequestGet({ params, env }) {
+export async function onRequestGet({ request, params, env }) {
   const segments = params.path;
-  const key = Array.isArray(segments) ? segments.join("/") : segments;
-  if (!key) {
-    return new Response("Not found", { status: 404 });
+  const relPath = Array.isArray(segments) ? segments.join("/") : segments;
+  if (!relPath) {
+    return env.ASSETS.fetch(request);
   }
 
+  const key = `assets/${relPath}`;
   const object = await env.R2_BUCKET.get(key);
+
   if (!object) {
-    return new Response("Not found", { status: 404 });
+    // Normal static assets (JS, CSS, small WASM files) live in Pages assets
+    return env.ASSETS.fetch(request);
   }
 
   const headers = new Headers();
