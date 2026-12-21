@@ -6,7 +6,7 @@ export async function onRequestGet(context) {
   const segments = params.path;
   const key = Array.isArray(segments) ? segments.join("/") : segments;
 
-  if (!key) {
+  if (!key || key.includes("..") || key.startsWith("/")) {
     return new Response("Not found", { status: 404 });
   }
 
