@@ -74,27 +74,27 @@ jobs:
           cp /tmp/_routes.json ./_routes.json
           rm -rf dist it-tools.zip /tmp/functions-backup /tmp/_routes.json
 
-          # 4. Offload files >24 MiB to R2 and rewrite JS references to Pages Function route
+          # 4. Offload files >24 MiB to R2 root and rewrite JS references to /r2/<file>
           shopt -s nullglob
           JS_FILES=( *.js assets/*.js )
 
           find . -type f -size +24M -not -path './.git/*' -not -path './functions/*' | while IFS= read -r LARGE_FILE; do
             REL_PATH="${LARGE_FILE#./}"
             FILE_NAME=$(basename "$LARGE_FILE")
-            echo "Uploading $REL_PATH to R2..."
+            echo "Uploading $REL_PATH to R2 as $FILE_NAME..."
 
             CONTENT_TYPE="application/octet-stream"
             if [[ "$FILE_NAME" == *.wasm ]]; then
               CONTENT_TYPE="application/wasm"
             fi
 
-            npx --yes wrangler@latest r2 object put "$R2_BUCKET_NAME/$REL_PATH" \
+            npx --yes wrangler@latest r2 object put "$R2_BUCKET_NAME/$FILE_NAME" \
               --file="$LARGE_FILE" \
               --content-type="$CONTENT_TYPE" \
               --remote
 
             if [ ${#JS_FILES[@]} -gt 0 ]; then
-              TARGET_PATH="/r2/$REL_PATH"
+              TARGET_PATH="/r2/$FILE_NAME"
               FILE_NAME="$FILE_NAME" TARGET_PATH="$TARGET_PATH" \
                 perl -pi -e 's{(?:\.?/?assets/|\./)?\Q$ENV{FILE_NAME}\E}{$ENV{TARGET_PATH}}g' "${JS_FILES[@]}"
             fi
