@@ -4,13 +4,12 @@ const NOT_FOUND_TTL_SECONDS = 60;
 export async function onRequestGet(context) {
   const { request, params, env, waitUntil } = context;
   const segments = params.path;
-  const relPath = Array.isArray(segments) ? segments.join("/") : segments;
+  const key = Array.isArray(segments) ? segments.join("/") : segments;
 
-  if (!relPath) {
-    return env.ASSETS.fetch(request);
+  if (!key) {
+    return new Response("Not found", { status: 404 });
   }
 
-  const key = `assets/${relPath}`;
   const cache = caches.default;
   const url = new URL(request.url);
   url.search = "";
@@ -22,17 +21,12 @@ export async function onRequestGet(context) {
     const object = await env.R2_BUCKET.get(key);
 
     if (!object) {
-      // Cache negative misses briefly only if not a static asset fallback
-      const assetResponse = await env.ASSETS.fetch(request);
-      if (assetResponse.status === 404) {
-        const miss = new Response("Not found", {
-          status: 404,
-          headers: { "Cache-Control": `public, max-age=${NOT_FOUND_TTL_SECONDS}` },
-        });
-        waitUntil(cache.put(cacheKey, miss.clone()));
-        return miss;
-      }
-      return assetResponse;
+      response = new Response("Not found", {
+        status: 404,
+        headers: { "Cache-Control": `public, max-age=${NOT_FOUND_TTL_SECONDS}` },
+      });
+      waitUntil(cache.put(cacheKey, response.clone()));
+      return response;
     }
 
     const headers = new Headers();
