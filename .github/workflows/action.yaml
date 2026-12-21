@@ -92,7 +92,7 @@ jobs:
               --remote
 
             if [ ${#JS_FILES[@]} -gt 0 ]; then
-              TARGET_PATH="/r2/$REL_PATH"
+              TARGET_PATH="/$REL_PATH"
               FILE_NAME="$FILE_NAME" TARGET_PATH="$TARGET_PATH" \
                 perl -pi -e 's{(?:\.?/?assets/|\./)?\Q$ENV{FILE_NAME}\E}{$ENV{TARGET_PATH}}g' "${JS_FILES[@]}"
             fi
