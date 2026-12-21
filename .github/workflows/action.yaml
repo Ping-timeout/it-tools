@@ -1,7 +1,7 @@
 name: Sync IT-Tools Release
 
 on:
-  workflow_dispatch:   # Manual trigger
+  workflow_dispatch: # Manual trigger
 
 permissions:
   contents: write
@@ -18,18 +18,15 @@ jobs:
       - name: Get Latest Release Info
         id: it-tools
         run: |
-          # Fetch the latest release tag
           LATEST_TAG=$(curl -s https://api.github.com/repos/sharevb/it-tools/releases/latest | jq -r .tag_name)
-          # Prepare the clean version for the filename (remove 'v')
           CLEAN_TAG=$(echo "$LATEST_TAG" | sed 's/^v//')
-          
+
           echo "tag=$LATEST_TAG" >> "$GITHUB_OUTPUT"
           echo "url=https://github.com/sharevb/it-tools/releases/download/$LATEST_TAG/it-tools-$CLEAN_TAG.zip" >> "$GITHUB_OUTPUT"
 
       - name: Check if update is needed
         id: check
         run: |
-          # Compare against version.txt on the current main branch
           if [ -f version.txt ] && [ "$(cat version.txt)" == "${{ steps.it-tools.outputs.tag }}" ]; then
             echo "Already up to date."
             echo "needs_update=false" >> "$GITHUB_OUTPUT"
@@ -43,30 +40,37 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
-          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
         run: |
+          set -euo pipefail
+
           # 1. Setup Identity
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
 
-          # 2. Download and Extract to a temporary folder
+          # 2. Download and Extract
           wget -O it-tools.zip "${{ steps.it-tools.outputs.url }}"
-          unzip -o it-tools.zip # This creates a 'dist' folder
+          unzip -o it-tools.zip # Creates dist/
 
           # 3. Handle the DEPLOY branch
           git checkout -B deploy
-          # Delete everything except .git, .github, and our new 'dist' folder
-          find . -maxdepth 1 ! -name '.github' ! -name '.git' ! -name 'dist' ! -name '.' -exec rm -rf {} +
-          # Move files from dist to the root
-          cp -r dist/* .
-          rm -rf dist it-tools.zip
+          # Preserve functions/ from main as the source of truth
+          rm -rf /tmp/functions-backup
+          git checkout main -- functions
+          cp -r functions /tmp/functions-backup
 
-          # 4. Offload files >24 MiB (e.g., ffmpeg-core-*.wasm) to R2 and rewrite JS references
-          BASE_URL="${R2_PUBLIC_URL%/}"
+          # Delete everything except .github, .git, dist, and current dir
+          find . -maxdepth 1 ! -name '.github' ! -name '.git' ! -name 'dist' ! -name '.' -exec rm -rf {} +
+
+          # Move files from dist to root and restore functions/
+          cp -r dist/* .
+          cp -r /tmp/functions-backup functions
+          rm -rf dist it-tools.zip /tmp/functions-backup
+
+          # 4. Offload files >24 MiB to R2 and rewrite JS references to Pages Function route
           shopt -s nullglob
           JS_FILES=( *.js assets/*.js )
 
-          find . -type f -size +24M -not -path './.git/*' | while IFS= read -r LARGE_FILE; do
+          find . -type f -size +24M -not -path './.git/*' -not -path './functions/*' | while IFS= read -r LARGE_FILE; do
             REL_PATH="${LARGE_FILE#./}"
             FILE_NAME=$(basename "$LARGE_FILE")
             echo "Uploading $REL_PATH to R2..."
@@ -81,22 +85,21 @@ jobs:
               --content-type="$CONTENT_TYPE" \
               --remote
 
-            # Rewrite relative/root-relative references in compiled JS bundles to the R2 URL
             if [ ${#JS_FILES[@]} -gt 0 ]; then
-              FILE_NAME="$FILE_NAME" TARGET_URL="$BASE_URL/$REL_PATH" \
-                perl -pi -e 's{(?:\.?/?assets/|\./)?\Q$ENV{FILE_NAME}\E}{$ENV{TARGET_URL}}g' "${JS_FILES[@]}"
+              TARGET_PATH="/r2/$REL_PATH"
+              FILE_NAME="$FILE_NAME" TARGET_PATH="$TARGET_PATH" \
+                perl -pi -e 's{(?:\.?/?assets/|\./)?\Q$ENV{FILE_NAME}\E}{$ENV{TARGET_PATH}}g' "${JS_FILES[@]}"
             fi
 
-            # Remove the oversized file from the Pages deployment directory
             rm -f "$LARGE_FILE"
           done
 
-          # 5. Force push the static files to 'deploy'
-          git add .
+          # 5. Force push static files + functions to 'deploy'
+          git add -A
           git commit -m "Deploy static files for ${{ steps.it-tools.outputs.tag }}"
           git push origin deploy --force
 
-          # 6. Handle the MAIN branch (To update the tracker)
+          # 6. Update version tracker on MAIN
           git checkout main
           echo "${{ steps.it-tools.outputs.tag }}" > version.txt
           git add version.txt
