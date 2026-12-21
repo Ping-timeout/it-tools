@@ -59,18 +59,20 @@ jobs:
 
           # 3. Handle the DEPLOY branch
           git checkout -B deploy
-          # Preserve functions/ from main as the source of truth
-          rm -rf /tmp/functions-backup
-          git checkout main -- functions
+          # Preserve functions/ and _routes.json from main as the source of truth
+          rm -rf /tmp/functions-backup /tmp/_routes.json
+          git checkout main -- functions _routes.json
           cp -r functions /tmp/functions-backup
+          cp _routes.json /tmp/_routes.json
 
           # Delete everything except .github, .git, dist, and current dir
           find . -maxdepth 1 ! -name '.github' ! -name '.git' ! -name 'dist' ! -name '.' -exec rm -rf {} +
 
-          # Move files from dist to root and restore functions/
+          # Move files from dist to root and restore functions/ + _routes.json
           cp -r dist/* .
           cp -r /tmp/functions-backup functions
-          rm -rf dist it-tools.zip /tmp/functions-backup
+          cp /tmp/_routes.json ./_routes.json
+          rm -rf dist it-tools.zip /tmp/functions-backup /tmp/_routes.json
 
           # 4. Offload files >24 MiB to R2 and rewrite JS references to Pages Function route
           shopt -s nullglob
@@ -92,7 +94,7 @@ jobs:
               --remote
 
             if [ ${#JS_FILES[@]} -gt 0 ]; then
-              TARGET_PATH="/$REL_PATH"
+              TARGET_PATH="/r2/$REL_PATH"
               FILE_NAME="$FILE_NAME" TARGET_PATH="$TARGET_PATH" \
                 perl -pi -e 's{(?:\.?/?assets/|\./)?\Q$ENV{FILE_NAME}\E}{$ENV{TARGET_PATH}}g' "${JS_FILES[@]}"
             fi
@@ -100,7 +102,7 @@ jobs:
             rm -f "$LARGE_FILE"
           done
 
-          # 5. Force push static files + functions to 'deploy'
+          # 5. Force push static files + functions + _routes.json to 'deploy'
           git add -A
           git commit -m "Deploy static files for ${{ steps.it-tools.outputs.tag }}"
           git push origin deploy --force
@@ -109,7 +111,7 @@ jobs:
           git checkout main
           echo "${{ steps.it-tools.outputs.tag }}" > version.txt
           git add version.txt
-          
+
           if ! git diff --cached --quiet; then
             git commit -m "chore: update version tracker to ${{ steps.it-tools.outputs.tag }}"
             git push origin main
